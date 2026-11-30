@@ -191,6 +191,7 @@ exclude vendored dependencies and generated assets from routine source cleanup.
 
 ```sh
 sh libs/network/SecureNet/test/host/run.sh
+python3 libs/network/SecureNet/test/host/test_hostname_evidence.py
 WOLFSSL_INTERNAL_SOURCE=/path/to/Arduino-wolfSSL/src/src/internal.c \
   python3 libs/network/SecureNet/test/host/test_record_reservation.py
 ```
