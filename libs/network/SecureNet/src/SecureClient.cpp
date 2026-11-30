@@ -154,6 +154,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   while ((ret = wolfSSL_connect(ssl)) != WOLFSSL_SUCCESS) {
     const int err = wolfSSL_get_error(ssl, ret);
     if (!isWantIo(err)) {
+#if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
+      _hostnameMismatch = err == DOMAIN_NAME_MISMATCH;
+#endif
       if (Serial) Serial.printf("[SecureClient] wolfSSL_connect failed (%s): %d\n", label, err);
       stop();
       return 0;
@@ -214,6 +217,9 @@ bool SecureClient::abortRequested() {
 
 int SecureClient::connect(const char* host, uint16_t port) {
   _aborted = false;
+#if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
+  _hostnameMismatch = false;
+#endif
   stop();
   if (abortRequested() || !hostResolves(host)) return 0;
   // Negotiate the highest mutually supported version rather than pinning TLS 1.3:
@@ -222,7 +228,7 @@ int SecureClient::connect(const char* host, uint16_t port) {
   // offers it (WOLFSSL_TLS13 is enabled) and falls back to 1.2 otherwise.
   if (connectWithMethod(host, port, wolfSSLv23_client_method(), "auto")) return 1;
   // Only a failed handshake can be a TLS version problem; don't retry a dead host.
-  if (_aborted || !_tcpConnected) return 0;
+  if (_aborted || !_tcpConnected || hostnameMismatch()) return 0;
 
   // Some TLS 1.2-only servers are intolerant of a TLS 1.3-capable ClientHello
   // and abort with a fatal handshake_failure alert. Retry with an explicit

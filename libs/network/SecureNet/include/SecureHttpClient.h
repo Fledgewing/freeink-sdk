@@ -444,6 +444,7 @@ class SecureHttpClient {
   }
 
   // True if the library was built with wolfSSL TLS 1.3 support enabled.
+  bool hostnameMismatch() const { return _secure.hostnameMismatch(); }
   static bool tls13Available() { return SecureClient::tls13Available(); }
 
  private:

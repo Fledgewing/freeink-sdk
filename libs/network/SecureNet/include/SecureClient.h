@@ -69,6 +69,13 @@ class SecureClient : public Client {
   // True when the last connect() returned because the abort callback fired
   // rather than because the connection failed.
   bool aborted() const { return _aborted; }
+  bool hostnameMismatch() const {
+#if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
+    return _hostnameMismatch;
+#else
+    return false;
+#endif
+  }
 
   // Connect and perform a TLS 1.3 handshake to host:port (uses the SNI host).
   int connect(IPAddress ip, uint16_t port) override;
@@ -98,6 +105,9 @@ class SecureClient : public Client {
   WiFiClient _transport;
   AbortCallback _shouldAbort;
   bool _aborted = false;
+#if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
+  bool _hostnameMismatch = false;
+#endif
   bool _tcpConnected = false;  // the last connectWithMethod() reached the handshake
   const char* _rootCA = nullptr;
   bool _insecure = false;
