@@ -7,6 +7,9 @@
 // integration point for the TLS 1.3 transport.
 #if defined(FREEINK_NET_WOLFSSL)
 #include <wolfssl/ssl.h>
+#if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
+#include <wolfssl/error-ssl.h>
+#endif
 #if defined(FREEINK_WOLFSSL_RETAIN_INPUT_BUFFER)
 #include <wolfssl/internal.h>
 #include <atomic>
