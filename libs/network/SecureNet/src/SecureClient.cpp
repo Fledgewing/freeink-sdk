@@ -91,7 +91,7 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   _transport.setConnectionTimeout(timeoutMs);
   _tcpConnected = false;
   if (!_transport.connect(host, port)) {
-    if (Serial) Serial.printf("[SecureClient] TCP connect failed (%s): %s:%u\n", label, host, port);
+    if (Serial) Serial.printf("[SecureClient] TCP connect failed (%s)\n", label);
     return 0;
   }
   _tcpConnected = true;
@@ -102,6 +102,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
 
   auto* ctx = wolfSSL_CTX_new(static_cast<WOLFSSL_METHOD*>(method));
   if (!ctx) {
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+    _resourceFailure = true;
+#endif
     if (Serial) Serial.printf("[SecureClient] CTX alloc failed (%s), free heap %u\n", label, (unsigned)ESP.getFreeHeap());
     _transport.stop();
     return 0;
@@ -119,6 +122,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
 
   auto* ssl = wolfSSL_new(ctx);
   if (!ssl) {
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+    _resourceFailure = true;
+#endif
     if (Serial) Serial.printf("[SecureClient] SSL alloc failed (%s), free heap %u\n", label, (unsigned)ESP.getFreeHeap());
     stop();
     return 0;
@@ -157,6 +163,9 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
   while ((ret = wolfSSL_connect(ssl)) != WOLFSSL_SUCCESS) {
     const int err = wolfSSL_get_error(ssl, ret);
     if (!isWantIo(err)) {
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+      _resourceFailure = err == MEMORY_E || err == MP_MEM;
+#endif
 #if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
       _hostnameMismatch = err == DOMAIN_NAME_MISMATCH;
 #endif
@@ -220,6 +229,9 @@ bool SecureClient::abortRequested() {
 
 int SecureClient::connect(const char* host, uint16_t port) {
   _aborted = false;
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+  _resourceFailure = false;
+#endif
 #if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
   _hostnameMismatch = false;
 #endif
@@ -232,6 +244,9 @@ int SecureClient::connect(const char* host, uint16_t port) {
   if (connectWithMethod(host, port, wolfSSLv23_client_method(), "auto")) return 1;
   // Only a failed handshake can be a TLS version problem; don't retry a dead host.
   if (_aborted || !_tcpConnected || hostnameMismatch()) return 0;
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+  if (_resourceFailure) return 0;
+#endif
 
   // Some TLS 1.2-only servers are intolerant of a TLS 1.3-capable ClientHello
   // and abort with a fatal handshake_failure alert. Retry with an explicit
@@ -249,6 +264,11 @@ int SecureClient::connect(IPAddress ip, uint16_t port) {
 size_t SecureClient::write(const uint8_t* buf, size_t size) {
   if (!_connected) return 0;
   const int n = wolfSSL_write(static_cast<WOLFSSL*>(_ssl), buf, size);
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+  if (n > 0) return static_cast<size_t>(n);
+  const int err = wolfSSL_get_error(static_cast<WOLFSSL*>(_ssl), n);
+  _resourceFailure = _resourceFailure || err == MEMORY_E || err == MP_MEM;
+#endif
   return n > 0 ? static_cast<size_t>(n) : 0;
 }
 
@@ -260,6 +280,9 @@ int SecureClient::read(uint8_t* buf, size_t size) {
 
   const int err = wolfSSL_get_error(ssl, n);
   if (isWantIo(err)) return 0;
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+  _resourceFailure = err == MEMORY_E || err == MP_MEM;
+#endif
   if (err == WOLFSSL_ERROR_ZERO_RETURN) {
     _connected = false;
     return 0;
@@ -313,7 +336,7 @@ uint8_t SecureClient::connected() { return 0; }
 bool hostResolves(const char* host) {
   IPAddress ip;
   if (Network.hostByName(host, ip) == 1) return true;
-  if (Serial) Serial.printf("[SecureNet] DNS lookup failed: %s\n", host);
+  if (Serial) Serial.printf("[SecureNet] DNS lookup failed\n");
   return false;
 }
 

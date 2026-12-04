@@ -53,7 +53,6 @@ constexpr uint32_t kConnectTimeoutMs = 8000;
 constexpr uint32_t kTeardownConnectWaitMs = kConnectTimeoutMs + 500;
 constexpr uint32_t kMaxTeardownTimeoutMs = 2000;
 constexpr uint32_t kTeardownPollMs = 10;
-constexpr size_t kScanDebugPayloadMax = 31;
 
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -320,19 +319,6 @@ uint8_t extractPrimaryCode(const uint8_t* p, size_t n, size_t* codeIdx = nullptr
 #define FREEINK_BLE_HID_REPORT_DEBUG 0
 #endif
 
-#if FREEINK_BLE_HID_SCAN_DEBUG
-void printPayloadHex(const NimBLEAdvertisedDevice* dev) {
-  if (!dev) return;
-  const std::vector<uint8_t>& payload = dev->getPayload();
-  const size_t n = payload.size() < kScanDebugPayloadMax ? payload.size() : kScanDebugPayloadMax;
-  Serial.print("  payload=");
-  for (size_t i = 0; i < n; ++i) {
-    if (payload[i] < 0x10) Serial.print('0');
-    Serial.printf("%x", payload[i]);
-  }
-  if (payload.size() > n) Serial.print("...");
-}
-#endif
 
 void onHidNotify(NimBLERemoteCharacteristic* chr, uint8_t* data, size_t len, bool) {
   g_notifyReportId = 0;
@@ -453,7 +439,7 @@ void doConnect(const char* addrStr, uint8_t type) {
   if (!g_client->connect(addr)) {
     g_disconnectObserved.store(true);
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] connect failed: %s type=%u err=%d\n", addrStr, type, g_client->getLastError());
+    Serial.println("[network] private device details omitted");
 #endif
     if (!g_targetTryAltType) {
       self().onConnectFailed(g_client->getLastError() == BLE_HS_ETIMEOUT ? "Connect timeout" : "Connection failed");
@@ -461,14 +447,14 @@ void doConnect(const char* addrStr, uint8_t type) {
     }
     type = type == 0 ? 1 : 0;
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] retry connect: %s type=%u\n", addrStr, type);
+    Serial.println("[network] private device details omitted");
 #endif
     addr = NimBLEAddress(std::string(addrStr), type);
     g_disconnectObserved.store(false);
     if (!g_client->connect(addr)) {
       g_disconnectObserved.store(true);
 #if FREEINK_BLE_HID_SCAN_DEBUG
-      Serial.printf("[BleHid] connect failed: %s type=%u err=%d\n", addrStr, type, g_client->getLastError());
+      Serial.println("[network] private device details omitted");
 #endif
       self().onConnectFailed(g_client->getLastError() == BLE_HS_ETIMEOUT ? "Connect timeout" : "Connection failed");
       return;
@@ -477,7 +463,7 @@ void doConnect(const char* addrStr, uint8_t type) {
   g_failedAfterLink = true;  // the link is up: a failure from here counts toward the skip
   if (!hasHidService(g_client)) {
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] no HID service: %s\n", addrStr);
+    Serial.println("[network] private device details omitted");
 #endif
     g_client->disconnect();
     self().onConnectFailed("Not a HID device");
@@ -485,7 +471,7 @@ void doConnect(const char* addrStr, uint8_t type) {
   }
   if (!g_client->secureConnection()) {
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] security failed: %s err=%d\n", addrStr, g_client->getLastError());
+    Serial.println("[network] private device details omitted");
 #endif
     g_client->disconnect();
     self().onConnectFailed("Pairing failed");
@@ -493,7 +479,7 @@ void doConnect(const char* addrStr, uint8_t type) {
   }
   if (!setupHid(g_client)) {
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] HID setup failed: %s\n", addrStr);
+    Serial.println("[network] private device details omitted");
 #endif
     g_client->disconnect();
     self().onConnectFailed("No HID input report");
@@ -538,8 +524,8 @@ class ScanCB : public NimBLEScanCallbacks {
     const bool hid = dev->isAdvertisingService(NimBLEUUID(kHidService)) || keyboardAppearance;
 #if FREEINK_BLE_HID_SCAN_DEBUG
     if (named || hid || connectable) {
-      Serial.printf("[BLE adv] %s  name='%s'  rssi=%d  hid=%d  app=0x%04x  conn=%d  addrType=%u",
-                    a.c_str(), nm.c_str(), rssi, hid ? 1 : 0, appearance, connectable ? 1 : 0, type);
+      Serial.printf("[BLE adv] rssi=%d hid=%d app=0x%04x conn=%d addrType=%u",
+                    rssi, hid ? 1 : 0, appearance, connectable ? 1 : 0, type);
 #if CONFIG_BT_NIMBLE_EXT_ADV
       Serial.printf("  legacy=%d  advType=0x%02x  data=%u  phy=%u/%u  len=%u", dev->isLegacyAdvertisement() ? 1 : 0,
                     dev->getAdvType(), dev->getDataStatus(), dev->getPrimaryPhy(), dev->getSecondaryPhy(),
@@ -547,7 +533,6 @@ class ScanCB : public NimBLEScanCallbacks {
 #else
       Serial.printf("  advType=0x%02x  len=%u", dev->getAdvType(), dev->getAdvLength());
 #endif
-      printPayloadHex(dev);
       Serial.println();
     }
 #endif
@@ -565,7 +550,7 @@ class ClientCB : public NimBLEClientCallbacks {
     const uint32_t passkey = NimBLEDevice::getSecurityPasskey();
     self().onPairingPasskey(passkey);
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] pairing passkey: %06lu\n", static_cast<unsigned long>(passkey));
+    Serial.println("[network] private device details omitted");
 #endif
     return passkey;
   }
@@ -594,7 +579,7 @@ bool BleKeyboardHost::begin(const char* hostName) {
   portEXIT_CRITICAL(&g_mux);
 
 #if FREEINK_BLE_HID_SCAN_DEBUG
-  Serial.printf("[BleHid] begin: host='%s' bonds=%u\n", hostName ? hostName : "FreeInk", bondCount_);
+  Serial.println("[network] private device details omitted");
 #endif
 
   // Self-heal a partial teardown: if NimBLE still reports initialized (a previous
@@ -1149,15 +1134,8 @@ void BleKeyboardHost::onReportIngest(const uint8_t* data, size_t len) {
   frameAxisPad_ = false;
 
 #if FREEINK_BLE_HID_REPORT_DEBUG
-  {
-    char buf[64];
-    size_t off = 0;
-    const size_t dump = len < 16 ? len : 16;
-    for (size_t i = 0; i < dump && off + 3 < sizeof(buf); ++i) {
-      off += snprintf(buf + off, sizeof(buf) - off, "%02X ", data[i]);
-    }
-    Serial.printf("[BleHid] report len=%u %s\n", (unsigned)len, buf);
-  }
+  // Key bytes can spell credentials; diagnostics retain only the report length.
+  Serial.printf("[BleHid] report len=%u\n", (unsigned)len);
 #endif
 
   // Normalize: strip a leading report id (len 9). Boot/report-protocol keyboard
@@ -1407,8 +1385,7 @@ void BleKeyboardHost::onScanResultIngest(const char* addr, const char* name, int
 #if !FREEINK_BLE_HID_SHOW_UNNAMED_DEVICES
   if (!realName && !hid) {
 #if FREEINK_BLE_HID_SCAN_DEBUG
-    Serial.printf("[BleHid] scan filtered: %s name='%s' rssi=%d hid=%d conn=%d type=%u\n", addr, name ? name : "",
-                  rssi, hid ? 1 : 0, connectable ? 1 : 0, type);
+    Serial.println("[network] private device details omitted");
 #endif
     return;
   }
@@ -1468,8 +1445,7 @@ void BleKeyboardHost::onScanResultIngest(const char* addr, const char* name, int
   d.hid = hid;
   d.connectable = connectable;
 #if FREEINK_BLE_HID_SCAN_DEBUG
-  Serial.printf("[BleHid] scan accepted: idx=%u count=%u addr=%s name='%s' rssi=%d hid=%d conn=%d type=%u\n", idx,
-                deviceCount_, d.addr, d.name, d.rssi, d.hid ? 1 : 0, d.connectable ? 1 : 0, d.addrType);
+  Serial.println("[network] private device details omitted");
 #endif
   portEXIT_CRITICAL(&g_mux);
 }

@@ -124,7 +124,7 @@ bool OpdsClient::handleUnauthorized(const std::string& url, const int attempt) {
 }
 
 OpdsClient::FetchStatus OpdsClient::fetchFeed(const std::string& url, OpdsFeedParser& parser) {
-  LOG_DBG("OPDS", "Fetching: %s", url.c_str());
+  LOG_DBG("OPDS", "Network operation; private details omitted");
   // Resolve localized (language-map) titles to the UI language.
   parser.setPreferredLanguage(primarySubtag(acceptLang).c_str());
   authDirty = false;
@@ -185,12 +185,12 @@ bool OpdsClient::resolveIndirect(const std::string& docUrl, std::string& outDown
     return false;
   }
   outDownloadUrl = http.resolveUrl(docUrl, resolved);
-  LOG_DBG("OPDS", "Resolved indirect acquisition -> %s (epub=%d)", outDownloadUrl.c_str(), outIsEpub);
+  LOG_DBG("OPDS", "Network operation; private details omitted");
   return true;
 }
 
 bool OpdsClient::fetchSearchTemplate(const std::string& descUrl, std::string& outTemplate) {
-  LOG_DBG("OPDS", "Fetching OpenSearch description: %s", descUrl.c_str());
+  LOG_DBG("OPDS", "Network operation; private details omitted");
   OpenSearchDescParser parser;
   const bool fetched = http.get(descUrl, currentAuth(descUrl), nullptr, nullptr, false,
                                 [&parser](const uint8_t* data, const size_t len) {

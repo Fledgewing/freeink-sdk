@@ -13,6 +13,8 @@ code = r'''
 #include <cstring>
 #define FREEINK_NET_HOSTNAME_EVIDENCE
 #define WOLFSSL_SUCCESS 1
+#define MEMORY_E -125
+#define MP_MEM -2
 #define DOMAIN_NAME_MISMATCH -322
 #define WOLFSSL_VERIFY_NONE 0
 #define WOLFSSL_FILETYPE_PEM 1
@@ -42,7 +44,7 @@ bool hostResolves(const char*) { return resolve; }
 struct Wire { void stop() {} void setConnectionTimeout(unsigned) {} bool connect(const char*, uint16_t) { return true; } bool connected() const { return true; } };
 class SecureClient {
 public:
- bool _aborted = false, _hostnameMismatch = false, _tcpConnected = false, _connected = false, _insecure = false;
+ bool _resourceFailure = false, _aborted = false, _hostnameMismatch = false, _tcpConnected = false, _connected = false, _insecure = false;
  const char* _rootCA = nullptr; void* _ctx = nullptr; void* _ssl = nullptr; Wire _transport;
  bool hostnameMismatch() const { return _hostnameMismatch; }
  bool abortRequested() { return _aborted; }

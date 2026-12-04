@@ -349,6 +349,7 @@ class SecureHttpClient {
   int getStatus() const { return _status; }
   int getSize() const { return static_cast<int>(_body.size()); }
   bool responseComplete() const { return _bodyComplete; }
+  bool resourceFailure() const { return _scheme == "https" && _secure.resourceFailure(); }
   bool callbackAborted() const { return _callbackAborted; }
   bool aborted() const { return _aborted; }
   bool hasContentLength() const { return _haveContentLength; }

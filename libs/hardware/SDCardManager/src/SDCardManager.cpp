@@ -153,7 +153,7 @@ bool SDCardManager::begin() {
   // floods the log. (Native-SDMMC boards like the X4 Pro take the #if branch above.)
   if (BoardConfig::ACTIVE.sd.cs < 0) {
     if (Serial)
-      Serial.printf("[%lu] [SD] SD disabled: CS unassigned in the %s profile\n", millis(), BoardConfig::ACTIVE.name);
+      Serial.println("[SD] file operation failed; private path omitted");
     initialized = false;
     cachedTotalBytes = 0;
     cachedUsedBytesValid = false;
@@ -196,8 +196,7 @@ bool SDCardManager::begin() {
         BoardConfig::ACTIVE.display.powerEnable = BoardConfig::PIN_UNASSIGNED;
       }
       if (Serial)
-        Serial.printf("[%lu] [SD] EEGO A4: CW2015 %s, GPIO%d = %s\n", millis(), gauge ? "present" : "absent", gpio6,
-                      gauge ? "SD power (active-low)" : "display enable (HIGH)");
+        Serial.println("[SD] file operation failed; private path omitted");
     }
   }
 #endif
@@ -294,9 +293,7 @@ bool SDCardManager::begin() {
         default:
           break;
       }
-      Serial.printf("[%lu] [SD] %s (err=0x%02X data=0x%02X cs=%d sclk=%d miso=%d mosi=%d clk=%luHz)\n", millis(),
-                    reason, sd.sdErrorCode(), sd.sdErrorData(), SD_CS, SD_SCLK, SD_MISO, SD_MOSI,
-                    (unsigned long)SPI_FQ);
+      Serial.println(reason);
     }
     initialized = false;
     cachedTotalBytes = 0;
@@ -421,14 +418,13 @@ String SDCardManager::readFile(const char* path) {
   const uint64_t size = f.size();
   if (size > maxSize) {
     if (Serial)
-      Serial.printf("[%lu] [SD] %s is too large for readFile (%u bytes)\n", millis(), path,
-                    static_cast<unsigned>(size));
+      Serial.println("[SD] file operation failed; private path omitted");
     f.close();
     return content;
   }
   if (size > 0 && !content.reserve(static_cast<unsigned int>(size))) {
     if (Serial)
-      Serial.printf("[%lu] [SD] out of memory reading %s (%u bytes)\n", millis(), path, static_cast<unsigned>(size));
+      Serial.println("[SD] file operation failed; private path omitted");
     f.close();
     return content;
   }
@@ -480,7 +476,7 @@ bool SDCardManager::readFileToStream(const char* path, Print& out, const size_t 
     const size_t want = remaining < toRead ? static_cast<size_t>(remaining) : toRead;
     const int r = f.read(buf, want);
     if (r <= 0) {
-      if (Serial) Serial.printf("SDCardManager: incomplete read of %s\n", path);
+      if (Serial) Serial.println("[SD] file operation failed; private path omitted");
       f.close();
       return false;
     }
@@ -490,7 +486,7 @@ bool SDCardManager::readFileToStream(const char* path, Print& out, const size_t 
     while (sent < count) {
       const size_t written = out.write(buf + sent, count - sent);
       if (written == 0 || written > count - sent) {
-        if (Serial) Serial.printf("SDCardManager: incomplete write while streaming %s\n", path);
+        if (Serial) Serial.println("[SD] file operation failed; private path omitted");
         f.close();
         return false;
       }
@@ -551,7 +547,7 @@ bool SDCardManager::recoverWrittenFile(const char* path) {
   if (backup.length() != strlen(path) + 4) return false;
   if (!vol().exists(backup.c_str())) return true;
   if ((vol().exists(path) && !vol().remove(path)) || !vol().rename(backup.c_str(), path)) {
-    if (Serial) Serial.printf("[%lu] [SD] Could not recover saved file: %s\n", millis(), path);
+    if (Serial) Serial.println("[SD] file operation failed; private path omitted");
     return false;
   }
   return true;
@@ -580,24 +576,24 @@ bool SDCardManager::writeFile(const char* path, const String& content) {
   if (tmp.length() != strlen(path) + 4) return false;
   FsFile f;
   if (!openFileForWrite("SD", tmp.c_str(), f)) {
-    if (Serial) Serial.printf("Failed to open file for write: %s\n", tmp.c_str());
+    if (Serial) Serial.println("[SD] file operation failed; private path omitted");
     return false;
   }
   const bool complete = f.print(content) == content.length();
   const bool synced = complete && f.sync();
   const bool closed = f.close();
   if (!synced || !closed) {
-    if (Serial) Serial.printf("Could not finish write, keeping previous %s\n", path);
+    if (Serial) Serial.println("[SD] file operation failed; private path omitted");
     if (!vol().remove(tmp.c_str()) && vol().exists(tmp.c_str()) && Serial) {
-      Serial.printf("[%lu] [SD] Could not remove incomplete temporary file: %s\n", millis(), tmp.c_str());
+      Serial.println("[SD] file operation failed; private path omitted");
     }
     return false;
   }
   if (!replaceFile(tmp.c_str(), path)) {
     if (!vol().remove(tmp.c_str()) && vol().exists(tmp.c_str()) && Serial) {
-      Serial.printf("[%lu] [SD] Could not remove temporary file after failed replacement: %s\n", millis(), tmp.c_str());
+      Serial.println("[SD] file operation failed; private path omitted");
     }
-    if (Serial) Serial.printf("Could not publish write for %s\n", path);
+    if (Serial) Serial.println("[SD] file operation failed; private path omitted");
     return false;
   }
   return true;
@@ -621,14 +617,14 @@ bool SDCardManager::ensureDirectoryExists(const char* path) {
   if (vol().mkdir(path)) {
     return true;
   }
-  if (Serial) Serial.printf("Failed to create directory: %s\n", path);
+  if (Serial) Serial.println("[SD] file operation failed; private path omitted");
   return false;
 }
 
-bool SDCardManager::openFileForRead(const char* moduleName, const char* path, FsFile& file) {
+bool SDCardManager::openFileForRead(const char* /*moduleName*/, const char* path, FsFile& file) {
   file = vol().open(path, O_RDONLY);
   if (!file) {
-    if (Serial) Serial.printf("[%lu] [%s] Failed to open file for reading: %s\n", millis(), moduleName, path);
+    if (Serial) Serial.println("[SD] file operation failed; private path omitted");
     return false;
   }
   return true;
@@ -645,7 +641,7 @@ bool SDCardManager::openFileForReadWithBackup(const char* path, FsFile& file) {
       if (file) return true;
     }
   }
-  if (Serial) Serial.printf("[%lu] [SD] Failed to open file for reading: %s\n", millis(), path);
+  if (Serial) Serial.println("[SD] file operation failed; private path omitted");
   return false;
 }
 
@@ -657,10 +653,10 @@ bool SDCardManager::openFileForRead(const char* moduleName, const String& path, 
   return openFileForRead(moduleName, path.c_str(), file);
 }
 
-bool SDCardManager::openFileForWrite(const char* moduleName, const char* path, FsFile& file) {
+bool SDCardManager::openFileForWrite(const char* /*moduleName*/, const char* path, FsFile& file) {
   file = vol().open(path, O_RDWR | O_CREAT | O_TRUNC);
   if (!file) {
-    if (Serial) Serial.printf("[%lu] [%s] Failed to open file for writing: %s\n", millis(), moduleName, path);
+    if (Serial) Serial.println("[SD] file operation failed; private path omitted");
     return false;
   }
   return true;
