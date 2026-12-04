@@ -264,12 +264,12 @@ int SecureClient::connect(IPAddress ip, uint16_t port) {
 size_t SecureClient::write(const uint8_t* buf, size_t size) {
   if (!_connected) return 0;
   const int n = wolfSSL_write(static_cast<WOLFSSL*>(_ssl), buf, size);
-  if (n > 0) return static_cast<size_t>(n);
 #if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+  if (n > 0) return static_cast<size_t>(n);
   const int err = wolfSSL_get_error(static_cast<WOLFSSL*>(_ssl), n);
   _resourceFailure = _resourceFailure || err == MEMORY_E || err == MP_MEM;
 #endif
-  return 0;
+  return n > 0 ? static_cast<size_t>(n) : 0;
 }
 
 int SecureClient::read(uint8_t* buf, size_t size) {
