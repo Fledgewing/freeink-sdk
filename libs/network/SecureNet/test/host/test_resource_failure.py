@@ -42,6 +42,7 @@ bool isWantIo(int) { return false; }
 int wcRecv = 0, wcSend = 0;
 #define WOLFSSL_ERROR_ZERO_RETURN 6
 int wolfSSL_read(WOLFSSL*, uint8_t*, size_t) { return error ? -1 : 1; }
+int wolfSSL_write(WOLFSSL*, const uint8_t*, size_t n) { return error ? -1 : int(n); }
 bool hostResolves(const char*) { return resolve; }
 struct Wire { void stop() {} void setConnectionTimeout(unsigned) {} bool connect(const char*, uint16_t) { return true; } bool connected() const { return true; } };
 class SecureClient {
@@ -55,10 +56,12 @@ public:
  int connectWithMethod(const char*, uint16_t, void*, const char*);
  int connect(const char*, uint16_t);
  int read(uint8_t*, size_t);
+ size_t write(const uint8_t*, size_t);
 };
 '''
 code += method('int SecureClient::connectWithMethod(') + '\n' + method('int SecureClient::connect(const char* host, uint16_t port)')
 code += '\n' + method('int SecureClient::read(uint8_t* buf, size_t size)')
+code += '\n' + method('size_t SecureClient::write(const uint8_t* buf, size_t size)')
 code += r'''
 int main() {
  SecureClient client;
@@ -74,6 +77,12 @@ int main() {
  assert(client._resourceFailure); // bulk OOM after successful handshake
  client.stop();
  assert(client._resourceFailure); // teardown preserves evidence
+ error = 0;
+ assert(client.connect("synthetic.invalid", 443));
+ assert(!client._resourceFailure);
+ error = MEMORY_E;
+ assert(client.write(buffer, sizeof(buffer)) == 0);
+ assert(client._resourceFailure); // request-write OOM is local too
  error = 0;
  assert(client.connect("synthetic.invalid", 443));
  assert(!client._resourceFailure);
