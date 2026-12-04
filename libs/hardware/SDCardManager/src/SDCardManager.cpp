@@ -293,7 +293,7 @@ bool SDCardManager::begin() {
         default:
           break;
       }
-      Serial.println("[SD] file operation failed; private path omitted");
+      Serial.println(reason);
     }
     initialized = false;
     cachedTotalBytes = 0;
@@ -621,7 +621,7 @@ bool SDCardManager::ensureDirectoryExists(const char* path) {
   return false;
 }
 
-bool SDCardManager::openFileForRead(const char* moduleName, const char* path, FsFile& file) {
+bool SDCardManager::openFileForRead(const char* /*moduleName*/, const char* path, FsFile& file) {
   file = vol().open(path, O_RDONLY);
   if (!file) {
     if (Serial) Serial.println("[SD] file operation failed; private path omitted");
@@ -653,7 +653,7 @@ bool SDCardManager::openFileForRead(const char* moduleName, const String& path, 
   return openFileForRead(moduleName, path.c_str(), file);
 }
 
-bool SDCardManager::openFileForWrite(const char* moduleName, const char* path, FsFile& file) {
+bool SDCardManager::openFileForWrite(const char* /*moduleName*/, const char* path, FsFile& file) {
   file = vol().open(path, O_RDWR | O_CREAT | O_TRUNC);
   if (!file) {
     if (Serial) Serial.println("[SD] file operation failed; private path omitted");
