@@ -69,6 +69,8 @@ class SecureClient : public Client {
   // True when the last connect() returned because the abort callback fired
   // rather than because the connection failed.
   bool aborted() const { return _aborted; }
+  // Retained through stop(), reset by the next connect; never hides OOM as transport failure.
+  bool resourceFailure() const { return _resourceFailure; }
   bool hostnameMismatch() const {
 #if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
     return _hostnameMismatch;
@@ -104,6 +106,7 @@ class SecureClient : public Client {
 
   WiFiClient _transport;
   AbortCallback _shouldAbort;
+  bool _resourceFailure = false;
   bool _aborted = false;
 #if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
   bool _hostnameMismatch = false;
