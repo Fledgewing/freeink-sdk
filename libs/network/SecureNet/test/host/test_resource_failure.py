@@ -12,6 +12,7 @@ code = r'''
 #include <cstdint>
 #include <cstring>
 #define FREEINK_NET_HOSTNAME_EVIDENCE
+#define FREEINK_NET_RESOURCE_EVIDENCE
 #define WOLFSSL_SUCCESS 1
 #define MEMORY_E -125
 #define MP_MEM -2

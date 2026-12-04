@@ -70,7 +70,13 @@ class SecureClient : public Client {
   // rather than because the connection failed.
   bool aborted() const { return _aborted; }
   // Retained through stop(), reset by the next connect; never hides OOM as transport failure.
-  bool resourceFailure() const { return _resourceFailure; }
+  bool resourceFailure() const {
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
+    return _resourceFailure;
+#else
+    return false;
+#endif
+  }
   bool hostnameMismatch() const {
 #if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
     return _hostnameMismatch;
@@ -106,7 +112,9 @@ class SecureClient : public Client {
 
   WiFiClient _transport;
   AbortCallback _shouldAbort;
+#if defined(FREEINK_NET_RESOURCE_EVIDENCE)
   bool _resourceFailure = false;
+#endif
   bool _aborted = false;
 #if defined(FREEINK_NET_HOSTNAME_EVIDENCE)
   bool _hostnameMismatch = false;
