@@ -53,7 +53,6 @@ constexpr uint32_t kConnectTimeoutMs = 8000;
 constexpr uint32_t kTeardownConnectWaitMs = kConnectTimeoutMs + 500;
 constexpr uint32_t kMaxTeardownTimeoutMs = 2000;
 constexpr uint32_t kTeardownPollMs = 10;
-constexpr size_t kScanDebugPayloadMax = 31;
 
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -320,19 +319,6 @@ uint8_t extractPrimaryCode(const uint8_t* p, size_t n, size_t* codeIdx = nullptr
 #define FREEINK_BLE_HID_REPORT_DEBUG 0
 #endif
 
-#if FREEINK_BLE_HID_SCAN_DEBUG
-void printPayloadHex(const NimBLEAdvertisedDevice* dev) {
-  if (!dev) return;
-  const std::vector<uint8_t>& payload = dev->getPayload();
-  const size_t n = payload.size() < kScanDebugPayloadMax ? payload.size() : kScanDebugPayloadMax;
-  Serial.print("  payload=");
-  for (size_t i = 0; i < n; ++i) {
-    if (payload[i] < 0x10) Serial.print('0');
-    Serial.printf("%x", payload[i]);
-  }
-  if (payload.size() > n) Serial.print("...");
-}
-#endif
 
 void onHidNotify(NimBLERemoteCharacteristic* chr, uint8_t* data, size_t len, bool) {
   g_notifyReportId = 0;
@@ -538,8 +524,8 @@ class ScanCB : public NimBLEScanCallbacks {
     const bool hid = dev->isAdvertisingService(NimBLEUUID(kHidService)) || keyboardAppearance;
 #if FREEINK_BLE_HID_SCAN_DEBUG
     if (named || hid || connectable) {
-      Serial.printf("[BLE adv] %s  name='%s'  rssi=%d  hid=%d  app=0x%04x  conn=%d  addrType=%u",
-                    a.c_str(), nm.c_str(), rssi, hid ? 1 : 0, appearance, connectable ? 1 : 0, type);
+      Serial.printf("[BLE adv] rssi=%d hid=%d app=0x%04x conn=%d addrType=%u",
+                    rssi, hid ? 1 : 0, appearance, connectable ? 1 : 0, type);
 #if CONFIG_BT_NIMBLE_EXT_ADV
       Serial.printf("  legacy=%d  advType=0x%02x  data=%u  phy=%u/%u  len=%u", dev->isLegacyAdvertisement() ? 1 : 0,
                     dev->getAdvType(), dev->getDataStatus(), dev->getPrimaryPhy(), dev->getSecondaryPhy(),
@@ -547,7 +533,6 @@ class ScanCB : public NimBLEScanCallbacks {
 #else
       Serial.printf("  advType=0x%02x  len=%u", dev->getAdvType(), dev->getAdvLength());
 #endif
-      printPayloadHex(dev);
       Serial.println();
     }
 #endif
@@ -1149,15 +1134,8 @@ void BleKeyboardHost::onReportIngest(const uint8_t* data, size_t len) {
   frameAxisPad_ = false;
 
 #if FREEINK_BLE_HID_REPORT_DEBUG
-  {
-    char buf[64];
-    size_t off = 0;
-    const size_t dump = len < 16 ? len : 16;
-    for (size_t i = 0; i < dump && off + 3 < sizeof(buf); ++i) {
-      off += snprintf(buf + off, sizeof(buf) - off, "%02X ", data[i]);
-    }
-    Serial.printf("[BleHid] report len=%u %s\n", (unsigned)len, buf);
-  }
+  // Key bytes can spell credentials; diagnostics retain only the report length.
+  Serial.printf("[BleHid] report len=%u\n", (unsigned)len);
 #endif
 
   // Normalize: strip a leading report id (len 9). Boot/report-protocol keyboard
