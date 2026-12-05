@@ -74,7 +74,7 @@ bool isWantIo(const int err) {
 }
 }  // namespace
 
-int SecureClient::connectWithMethod(const char* host, uint16_t port, void* method, const char* label) {
+int SecureClient::connectWithMethod(const char* host, uint16_t port, bool tls12Only, const char* label) {
 #if defined(FREEINK_WOLFSSL_DEBUG)
   // Routes wolfSSL's internal trace through wolfSSL_Arduino_Serial_Print (the
   // application provides that hook). Shows exactly where a handshake stalls.
@@ -100,7 +100,10 @@ int SecureClient::connectWithMethod(const char* host, uint16_t port, void* metho
     return 0;
   }
 
-  auto* ctx = wolfSSL_CTX_new(static_cast<WOLFSSL_METHOD*>(method));
+  // Method factories allocate. Create only after cancellable TCP setup, then
+  // transfer ownership immediately: wolfSSL_CTX_new also frees it on failure.
+  auto* method = tls12Only ? wolfTLSv1_2_client_method() : wolfSSLv23_client_method();
+  auto* ctx = wolfSSL_CTX_new(method);
   if (!ctx) {
 #if defined(FREEINK_NET_RESOURCE_EVIDENCE)
     _resourceFailure = true;
@@ -241,7 +244,7 @@ int SecureClient::connect(const char* host, uint16_t port) {
   // self-hosted / Let's Encrypt nginx often tops out at TLS 1.2, and a 1.3-only
   // client fails those handshakes outright. v23 still selects 1.3 when the peer
   // offers it (WOLFSSL_TLS13 is enabled) and falls back to 1.2 otherwise.
-  if (connectWithMethod(host, port, wolfSSLv23_client_method(), "auto")) return 1;
+  if (connectWithMethod(host, port, false, "auto")) return 1;
   // Only a failed handshake can be a TLS version problem; don't retry a dead host.
   if (_aborted || !_tcpConnected || hostnameMismatch()) return 0;
 #if defined(FREEINK_NET_RESOURCE_EVIDENCE)
@@ -252,7 +255,7 @@ int SecureClient::connect(const char* host, uint16_t port) {
   // and abort with a fatal handshake_failure alert. Retry with an explicit
   // TLS 1.2 ClientHello before giving up.
   if (Serial) Serial.println("[SecureClient] retrying with TLS 1.2-only handshake");
-  return connectWithMethod(host, port, wolfTLSv1_2_client_method(), "tls1.2");
+  return connectWithMethod(host, port, true, "tls1.2");
 }
 
 int SecureClient::connect(IPAddress ip, uint16_t port) {

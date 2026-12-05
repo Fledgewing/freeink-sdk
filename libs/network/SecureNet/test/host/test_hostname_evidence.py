@@ -24,8 +24,8 @@ int error = 0, attempts = 0; bool resolve = true;
 struct SerialType { operator bool() const { return false; } template<class... T> void printf(const char*, T...) {} void println(const char*) {} } Serial;
 struct Esp { unsigned getFreeHeap() const { return 99999; } } ESP;
 uint32_t millis() { return 1; } void delay(unsigned) {}
-void* wolfSSLv23_client_method() { return nullptr; }
-void* wolfTLSv1_2_client_method() { return nullptr; }
+WOLFSSL_METHOD* wolfSSLv23_client_method() { return nullptr; }
+WOLFSSL_METHOD* wolfTLSv1_2_client_method() { return nullptr; }
 WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD*) { static WOLFSSL_CTX c; return &c; }
 void wolfSSL_CTX_set_verify(WOLFSSL_CTX*, int, void*) {}
 void wolfSSL_CTX_load_verify_buffer(WOLFSSL_CTX*, const unsigned char*, size_t, int) {}
@@ -50,7 +50,7 @@ public:
  bool abortRequested() { return _aborted; }
  void stop() { _connected = false; }
  unsigned getTimeout() const { return 15000; }
- int connectWithMethod(const char*, uint16_t, void*, const char*);
+ int connectWithMethod(const char*, uint16_t, bool, const char*);
  int connect(const char*, uint16_t);
 };
 '''

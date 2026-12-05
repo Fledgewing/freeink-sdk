@@ -191,6 +191,7 @@ exclude vendored dependencies and generated assets from routine source cleanup.
 
 ```sh
 sh libs/network/SecureNet/test/host/run.sh
+python3 libs/network/SecureNet/test/host/test_resource_failure.py
 python3 libs/network/SecureNet/test/host/test_hostname_evidence.py
 WOLFSSL_INTERNAL_SOURCE=/path/to/Arduino-wolfSSL/src/src/internal.c \
   python3 libs/network/SecureNet/test/host/test_record_reservation.py
@@ -198,6 +199,8 @@ WOLFSSL_INTERNAL_SOURCE=/path/to/Arduino-wolfSSL/src/src/internal.c \
 
 The shell suite exercises HTTP control flow with scripted transports, including
 reservation timing after the request, cancellation, and resumed transfers. The
+resource-failure harness also verifies that failed or cancelled TCP setup creates
+no TLS method allocation, so a caller's task-owned arena can be released. The
 Python harness compiles the production reservation/stop methods and the
 consumer's pinned wolfSSL buffer functions with a bounded allocator, sanitizers,
 and competing clients. It requires the consumer's verified input-retention and

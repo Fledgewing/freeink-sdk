@@ -21,13 +21,13 @@ code = r'''
 #define WOLFSSL_FILETYPE_PEM 1
 #define WOLFSSL_SNI_HOST_NAME 0
 struct WOLFSSL_METHOD {}; struct WOLFSSL_CTX {}; struct WOLFSSL {};
-int error = 0, attempts = 0; bool resolve = true;
+int error = 0, attempts = 0, methods = 0; bool resolve = true, tcp = true, cancelOnConnect = false, canceled = false;
 struct SerialType { operator bool() const { return false; } template<class... T> void printf(const char*, T...) {} void println(const char*) {} } Serial;
 struct Esp { unsigned getFreeHeap() const { return 99999; } unsigned getMaxAllocHeap() const { return 2292; } } ESP;
 uint32_t millis() { return 1; } void delay(unsigned) {}
-void* wolfSSLv23_client_method() { return nullptr; }
-void* wolfTLSv1_2_client_method() { return nullptr; }
-WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD*) { static WOLFSSL_CTX c; return &c; }
+WOLFSSL_METHOD* wolfSSLv23_client_method() { ++methods; return new WOLFSSL_METHOD; }
+WOLFSSL_METHOD* wolfTLSv1_2_client_method() { ++methods; return new WOLFSSL_METHOD; }
+WOLFSSL_CTX* wolfSSL_CTX_new(WOLFSSL_METHOD* m) { delete m; --methods; static WOLFSSL_CTX c; return &c; }
 void wolfSSL_CTX_set_verify(WOLFSSL_CTX*, int, void*) {}
 void wolfSSL_CTX_load_verify_buffer(WOLFSSL_CTX*, const unsigned char*, size_t, int) {}
 void wolfSSL_SetIORecv(WOLFSSL_CTX*, int) {} void wolfSSL_SetIOSend(WOLFSSL_CTX*, int) {}
@@ -45,16 +45,16 @@ int wcRecv = 0, wcSend = 0;
 int wolfSSL_read(WOLFSSL*, uint8_t*, size_t) { return error ? -1 : 1; }
 int wolfSSL_write(WOLFSSL*, const uint8_t*, size_t n) { return error ? -1 : int(n); }
 bool hostResolves(const char*) { return resolve; }
-struct Wire { void stop() {} void setConnectionTimeout(unsigned) {} bool connect(const char*, uint16_t) { return true; } bool connected() const { return true; } };
+struct Wire { void stop() {} void setConnectionTimeout(unsigned) {} bool connect(const char*, uint16_t) { canceled = cancelOnConnect; return tcp; } bool connected() const { return true; } };
 class SecureClient {
 public:
  bool _resourceFailure = false, _aborted = false, _hostnameMismatch = false, _tcpConnected = false, _connected = false, _insecure = false;
  const char* _rootCA = nullptr; void* _ctx = nullptr; void* _ssl = nullptr; Wire _transport;
  bool hostnameMismatch() const { return _hostnameMismatch; }
- bool abortRequested() { return _aborted; }
+ bool abortRequested() { return _aborted || canceled; }
  void stop() { _connected = false; }
  unsigned getTimeout() const { return 15000; }
- int connectWithMethod(const char*, uint16_t, void*, const char*);
+ int connectWithMethod(const char*, uint16_t, bool, const char*);
  int connect(const char*, uint16_t);
  int read(uint8_t*, size_t);
  size_t write(const uint8_t*, size_t);
@@ -66,6 +66,15 @@ code += '\n' + method('size_t SecureClient::write(const uint8_t* buf, size_t siz
 code += r'''
 int main() {
  SecureClient client;
+ tcp = false;
+ for (unsigned i = 0; i < 10; ++i) {
+   assert(!client.connect("synthetic.invalid", 443));
+   assert(methods == 0); // A failed TCP connect cannot pin a caller's TLS arena.
+ }
+ tcp = true; cancelOnConnect = true;
+ assert(!client.connect("synthetic.invalid", 443));
+ assert(methods == 0); // Cancellation after TCP setup owns no method either.
+ cancelOnConnect = canceled = false;
  error = MEMORY_E;
  assert(!client.connect("synthetic.invalid", 443));
  assert(client._resourceFailure && attempts == 1);
