@@ -42,6 +42,8 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <memory>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -349,7 +351,7 @@ class SecureHttpClient {
   int getStatus() const { return _status; }
   int getSize() const { return static_cast<int>(_body.size()); }
   bool responseComplete() const { return _bodyComplete; }
-  bool resourceFailure() const { return _scheme == "https" && _secure.resourceFailure(); }
+  bool resourceFailure() const { return _bodyBufferFailure || (_scheme == "https" && _secure.resourceFailure()); }
   bool callbackAborted() const { return _callbackAborted; }
   bool aborted() const { return _aborted; }
   bool hasContentLength() const { return _haveContentLength; }
@@ -458,6 +460,7 @@ class SecureHttpClient {
     _bodyComplete = false;
     _callbackAborted = false;
     _aborted = false;
+    _bodyBufferFailure = false;
   }
 
   struct Header {
@@ -690,12 +693,13 @@ class SecureHttpClient {
 
   // Streams exactly `count` body bytes.
   bool readFixed(Client& c, size_t count, const DataCallback& onData, const AbortCallback& shouldAbort = nullptr) {
-    uint8_t buf[READ_CHUNK];
+    if (!bodyReadBuffer()) return false;
+    auto* buf = _bodyReadBuffer.get();
     size_t remaining = count;
     unsigned long deadline = millis() + _timeoutMs;
     while (remaining > 0) {
       if (isAborted(shouldAbort)) return false;
-      const size_t want = remaining < sizeof(buf) ? remaining : sizeof(buf);
+      const size_t want = remaining < READ_CHUNK ? remaining : READ_CHUNK;
       const int n = c.read(buf, want);
       if (n <= 0) {
         if (!c.connected() && c.available() == 0) return false;
@@ -712,11 +716,12 @@ class SecureHttpClient {
 
   // Streams body bytes until the peer closes (Connection: close, no length).
   bool readUntilClose(Client& c, const DataCallback& onData, const AbortCallback& shouldAbort = nullptr) {
-    uint8_t buf[READ_CHUNK];
+    if (!bodyReadBuffer()) return false;
+    auto* buf = _bodyReadBuffer.get();
     unsigned long deadline = millis() + _timeoutMs;
     for (;;) {
       if (isAborted(shouldAbort)) return false;
-      const int n = c.read(buf, sizeof(buf));
+      const int n = c.read(buf, READ_CHUNK);
       if (n <= 0) {
         if (!c.connected() && c.available() == 0) return true;
         if (static_cast<int32_t>(millis() - deadline) >= 0) return false;
@@ -749,11 +754,16 @@ class SecureHttpClient {
     }
   }
 
-  // Body read buffer. 2 KB drains wolfSSL's decrypted TLS records in few
-  // enough read() calls to keep large downloads moving: at 512 B a consuming
-  // firmware measured ~30 KB/s and slow CDNs (Cloudflare) dropped the
-  // connection mid-stream; 2 KB removed the stall. Stack-allocated in the
-  // body readers, so kept modest.
+  // Keep 2 KiB reads for TLS throughput, but not on a caller's small task stack.
+  // One fallible client-owned allocation is reused across pages and redirects;
+  // no per-read churn, shared buffer, or extra request/task lifetime.
+  bool bodyReadBuffer() {
+    if (!_bodyReadBuffer) _bodyReadBuffer.reset(new (std::nothrow) uint8_t[READ_CHUNK]);
+    _bodyBufferFailure = !_bodyReadBuffer;
+    return !_bodyBufferFailure;
+  }
+  std::unique_ptr<uint8_t[]> _bodyReadBuffer;
+  bool _bodyBufferFailure = false;
   static constexpr size_t READ_CHUNK = 2048;
   static constexpr size_t MAX_LINE = 4096;          // buffered line cap, including CR but excluding LF
   static constexpr size_t MAX_HEADER_BYTES = 8192;  // status + headers, including all wire delimiters

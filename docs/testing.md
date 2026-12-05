@@ -192,6 +192,7 @@ exclude vendored dependencies and generated assets from routine source cleanup.
 ```sh
 sh libs/network/SecureNet/test/host/run.sh
 python3 libs/network/SecureNet/test/host/test_resource_failure.py
+python3 libs/network/SecureNet/test/host/test_body_stack.py
 python3 libs/network/SecureNet/test/host/test_hostname_evidence.py
 WOLFSSL_INTERNAL_SOURCE=/path/to/Arduino-wolfSSL/src/src/internal.c \
   python3 libs/network/SecureNet/test/host/test_record_reservation.py
@@ -265,3 +266,8 @@ releasing storage ownership.
 
 Real-device checks must include host sleep/resume, clean eject, slow writes and
 SPI/SDMMC card flush failures.
+
+The HTTP body stack regression compiles the production readers and verifies
+stack reports stay below 512 bytes. The pre-fix 2 KiB stack buffer fails this
+check. Bulk transport tests also cover fallible buffer allocation, reuse across
+requests and exact 2 KiB streaming with fixed, chunked and close framing.

@@ -8,8 +8,17 @@
 namespace {
 int reservations = 0, liveReservations = 0;
 bool failWrite = false;
+bool failBodyBuffer = false;
+unsigned bodyBufferAllocations = 0;
 bool peerClosesNow = false;  // the server closes the open connection at the next connected() check
 }  // namespace
+// Only the production fallible byte-array allocation uses this overload.
+void* operator new[](size_t bytes, const std::nothrow_t&) noexcept {
+  if (failBodyBuffer) return nullptr;
+  ++bodyBufferAllocations;
+  return std::malloc(bytes);
+}
+void operator delete[](void* pointer) noexcept { std::free(pointer); }
 namespace freeink {
 SecureClient::~SecureClient() { stop(); }
 void SecureClient::setCACert(const char*) {}
@@ -65,6 +74,23 @@ void reset(std::initializer_list<const char*> replies) {
   FakeNet::hosts().clear();
 }
 int main() {
+  {
+    reset({"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc", "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
+           "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"});
+    freeink::SecureHttpClient http;
+    http.setReuse(false);
+    assert(http.begin("http://synthetic.invalid/body"));
+    failBodyBuffer = true;
+    assert(http.GET() == 200 && !http.responseComplete() && http.resourceFailure());
+    failBodyBuffer = false;
+    const auto before = bodyBufferAllocations;
+    assert(http.GET() == 200 && http.responseComplete() && !http.resourceFailure());
+    assert(http.getString() == "abc");
+    assert(bodyBufferAllocations == before + 1);
+    assert(http.GET() == 200 && http.responseComplete());
+    assert(bodyBufferAllocations == before + 1);  // Client reuse, no per-page churn.
+  }
+
   for (bool reserve : {false, true}) {
     for (const char* url : {"http://a/book", "https://a/book"}) {
       reset({"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"});
@@ -77,6 +103,30 @@ int main() {
       assert(reservations == (reserve && std::string(url).find("https:") == 0 ? 1 : 0));
       assert(liveReservations == 0);
     }
+  }
+  // Preserve 2 KiB streaming and exact bytes beyond the former stack buffer.
+  for (int framing = 0; framing < 3; ++framing) {
+    reset({});
+    const std::string payload(8193, 'p');
+    std::string reply = "HTTP/1.1 200 OK\r\n";
+    if (framing == 0)
+      reply += "Content-Length: 8193\r\n\r\n" + payload;
+    else if (framing == 1)
+      reply += "Transfer-Encoding: chunked\r\n\r\n2001\r\n" + payload + "\r\n0\r\n\r\n";
+    else
+      reply += "Connection: close\r\n\r\n" + payload;
+    FakeNet::replies().push_back(reply);
+    freeink::SecureHttpClient http;
+    http.setReuse(false);
+    assert(http.begin("http://synthetic.invalid/large"));
+    std::string received;
+    size_t maximum = 0;
+    assert(http.GET([&](const uint8_t* data, size_t size) {
+      maximum = std::max(maximum, size);
+      received.append(reinterpret_cast<const char*>(data), size);
+      return true;
+    }) == 200);
+    assert(http.responseComplete() && received == payload && maximum == 2048);
   }
   // Failed sends must not consume the reserve; pre-request cancellation too.
   for (bool cancel : {false, true}) {
