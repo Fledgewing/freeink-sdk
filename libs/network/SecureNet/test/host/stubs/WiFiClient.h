@@ -10,6 +10,15 @@
 #include <vector>
 
 struct FakeNet {
+  static size_t& pauseAt() {
+    static size_t n = SIZE_MAX;
+    return n;
+  }
+  static unsigned long& resumeAt() {
+    static unsigned long ms = 0;
+    return ms;
+  }
+
   static unsigned long& readDelay() {
     static unsigned long ms = 0;
     return ms;
@@ -54,7 +63,11 @@ class WiFiClient : public Client {
     FakeNet::requests().back().append(reinterpret_cast<const char*>(buf), size);
     return size;
   }
-  int available() override { return open_ ? static_cast<int>(reply_.size() - pos_) : 0; }
+  int available() override {
+    if (!open_) return 0;
+    if (pos_ >= FakeNet::pauseAt() && millis() < FakeNet::resumeAt()) return 0;
+    return static_cast<int>(reply_.size() - pos_);
+  }
   int read() override {
     if (available() <= 0) return -1;
     delay(FakeNet::readDelay());
@@ -62,7 +75,8 @@ class WiFiClient : public Client {
     return static_cast<uint8_t>(reply_[pos_++]);
   }
   int read(uint8_t* buf, size_t size) override {
-    const size_t n = std::min(size, static_cast<size_t>(available()));
+    size_t n = std::min(size, static_cast<size_t>(available()));
+    if (pos_ < FakeNet::pauseAt() && millis() < FakeNet::resumeAt()) n = std::min(n, FakeNet::pauseAt() - pos_);
     memcpy(buf, reply_.data() + pos_, n);
     pos_ += n;
     return n ? static_cast<int>(n) : -1;

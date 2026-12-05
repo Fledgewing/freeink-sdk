@@ -69,11 +69,70 @@ void reset(std::initializer_list<const char*> replies) {
   reservations = 0;
   failWrite = false;
   peerClosesNow = false;
+  FakeNet::pauseAt() = SIZE_MAX;
+  FakeNet::resumeAt() = 0;
+  fakeNow() = 0;
   FakeNet::replies().assign(replies.begin(), replies.end());
   FakeNet::requests().clear();
   FakeNet::hosts().clear();
 }
 int main() {
+#if defined(FREEINK_NET_BODY_IDLE_TIMEOUT) && FREEINK_NET_BODY_IDLE_TIMEOUT
+  // A path fallback can pause a valid body beyond the connection/header
+  // deadline. Retry neither the request nor partial bytes; wait only for data.
+  for (int framing = 0; framing < 3; ++framing) {
+    for (unsigned bodyTimeout : {0u, 45000u}) {
+      reset({});
+      std::string prefix = "HTTP/1.1 200 OK\r\n";
+      if (framing == 0)
+        prefix += "Content-Length: 6\r\n\r\n";
+      else if (framing == 1)
+        prefix += "Transfer-Encoding: chunked\r\n\r\n6\r\n";
+      else
+        prefix += "Connection: close\r\n\r\n";
+      FakeNet::replies().push_back(prefix + "abcdef" + (framing == 1 ? "\r\n0\r\n\r\n" : ""));
+      FakeNet::pauseAt() = prefix.size() + 3;
+      FakeNet::resumeAt() = 20000;
+      freeink::SecureHttpClient http;
+      http.setTimeout(15000);
+      http.setBodyIdleTimeout(bodyTimeout);
+      assert(http.begin("https://synthetic.invalid/pause"));
+      std::string got;
+      assert(http.GET([&](const uint8_t* p, size_t n) {
+        got.append(reinterpret_cast<const char*>(p), n);
+        return true;
+      }) == 200);
+      assert(http.responseComplete() == (bodyTimeout != 0));
+      assert(got == (bodyTimeout ? "abcdef" : "abc"));
+      assert(FakeNet::requests().size() == 1);  // Never replay a request.
+      assert(millis() >= (bodyTimeout ? 20000u : 15000u));
+    }
+  }
+  // The body override must not widen an incomplete header's absolute deadline.
+  reset({"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabcdef"});
+  FakeNet::pauseAt() = 5;
+  FakeNet::resumeAt() = 20000;
+  {
+    freeink::SecureHttpClient http;
+    http.setTimeout(15000);
+    http.setBodyIdleTimeout(45000);
+    assert(http.begin("https://synthetic.invalid/header"));
+    assert(http.GET() < 0 && !http.responseComplete() && millis() < 15005);
+  }
+  for (bool cancel : {false, true}) {
+    reset({"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabcdef"});
+    FakeNet::pauseAt() = std::strlen("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n") + 3;
+    FakeNet::resumeAt() = 50000;
+    freeink::SecureHttpClient http;
+    http.setTimeout(15000);
+    http.setBodyIdleTimeout(45000);
+    assert(http.begin("https://synthetic.invalid/bounded"));
+    assert(http.GET([](const uint8_t*, size_t) { return true; }, [=] { return cancel && millis() >= 5000; }) == 200);
+    assert(!http.responseComplete() && http.aborted() == cancel);
+    assert(millis() >= (cancel ? 5000u : 45000u) && millis() < (cancel ? 5005u : 45005u));
+  }
+#endif
+
   {
     reset({"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc", "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"});

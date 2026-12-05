@@ -81,6 +81,11 @@ class SecureHttpClient {
     _insecure = false;
   }
   void setTimeout(uint32_t ms) { _timeoutMs = ms; }
+#if defined(FREEINK_NET_BODY_IDLE_TIMEOUT) && FREEINK_NET_BODY_IDLE_TIMEOUT
+  // Optional per-client body-idle policy; zero inherits setTimeout. Connection
+  // and header deadlines stay independent. No field/code in non-opt-in builds.
+  void setBodyIdleTimeout(uint32_t ms) { _bodyIdleTimeoutMs = ms; }
+#endif
   // Progress reporting for response bodies (download meters). Called after
   // each delivered chunk with the running byte count; never called for
   // drained redirect bodies. Returning false aborts the transfer (reported
@@ -691,12 +696,19 @@ class SecureHttpClient {
     return false;
   }
 
+  uint32_t bodyIdleTimeout() const {
+#if defined(FREEINK_NET_BODY_IDLE_TIMEOUT) && FREEINK_NET_BODY_IDLE_TIMEOUT
+    if (_bodyIdleTimeoutMs) return _bodyIdleTimeoutMs;
+#endif
+    return _timeoutMs;
+  }
+
   // Streams exactly `count` body bytes.
   bool readFixed(Client& c, size_t count, const DataCallback& onData, const AbortCallback& shouldAbort = nullptr) {
     if (!bodyReadBuffer()) return false;
     auto* buf = _bodyReadBuffer.get();
     size_t remaining = count;
-    unsigned long deadline = millis() + _timeoutMs;
+    unsigned long deadline = millis() + bodyIdleTimeout();
     while (remaining > 0) {
       if (isAborted(shouldAbort)) return false;
       const size_t want = remaining < READ_CHUNK ? remaining : READ_CHUNK;
@@ -707,7 +719,7 @@ class SecureHttpClient {
         delay(2);
         continue;
       }
-      deadline = millis() + _timeoutMs;
+      deadline = millis() + bodyIdleTimeout();
       if (!emitBody(onData, buf, static_cast<size_t>(n))) return false;
       remaining -= static_cast<size_t>(n);
     }
@@ -718,7 +730,7 @@ class SecureHttpClient {
   bool readUntilClose(Client& c, const DataCallback& onData, const AbortCallback& shouldAbort = nullptr) {
     if (!bodyReadBuffer()) return false;
     auto* buf = _bodyReadBuffer.get();
-    unsigned long deadline = millis() + _timeoutMs;
+    unsigned long deadline = millis() + bodyIdleTimeout();
     for (;;) {
       if (isAborted(shouldAbort)) return false;
       const int n = c.read(buf, READ_CHUNK);
@@ -728,7 +740,7 @@ class SecureHttpClient {
         delay(2);
         continue;
       }
-      deadline = millis() + _timeoutMs;
+      deadline = millis() + bodyIdleTimeout();
       if (!emitBody(onData, buf, static_cast<size_t>(n))) return false;
     }
   }
@@ -738,19 +750,19 @@ class SecureHttpClient {
     std::string line;
     for (;;) {
       if (isAborted(shouldAbort)) return false;
-      if (!readLine(c, line, millis() + _timeoutMs, shouldAbort)) return false;
+      if (!readLine(c, line, millis() + bodyIdleTimeout(), shouldAbort)) return false;
       const size_t ext = line.find(';');
       const std::string sizeText = ext == std::string::npos ? line : line.substr(0, ext);
       char* parseEnd = nullptr;
       const unsigned long size = strtoul(sizeText.c_str(), &parseEnd, 16);
       if (parseEnd == sizeText.c_str()) return false;
       if (size == 0) {
-        while (readLine(c, line, millis() + _timeoutMs, shouldAbort) && !line.empty()) {
+        while (readLine(c, line, millis() + bodyIdleTimeout(), shouldAbort) && !line.empty()) {
         }
         return !_aborted;
       }
       if (!readFixed(c, size, onData, shouldAbort)) return false;
-      if (!readLine(c, line, millis() + _timeoutMs, shouldAbort)) return false;  // consume trailing CRLF
+      if (!readLine(c, line, millis() + bodyIdleTimeout(), shouldAbort)) return false;  // consume trailing CRLF
     }
   }
 
@@ -804,6 +816,9 @@ class SecureHttpClient {
   bool _callbackAborted = false;
   bool _aborted = false;
   uint32_t _timeoutMs = 15000;
+#if defined(FREEINK_NET_BODY_IDLE_TIMEOUT) && FREEINK_NET_BODY_IDLE_TIMEOUT
+  uint32_t _bodyIdleTimeoutMs = 0;
+#endif
   std::vector<std::string> _headers;
 };
 

@@ -34,6 +34,7 @@ struct SecureHttpClient {
  std::unique_ptr<uint8_t[]> _bodyReadBuffer;
  bool _bodyBufferFailure = false;
  unsigned long _timeoutMs = 100;
+ unsigned long bodyIdleTimeout() const { return _timeoutMs; }
  bool isAborted(const AbortCallback& cb) { return cb && cb(); }
  bool emitBody(const DataCallback& cb, const uint8_t* p, size_t n) { return cb(p,n); }
 '''
