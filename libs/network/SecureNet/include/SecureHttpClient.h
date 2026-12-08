@@ -356,6 +356,9 @@ class SecureHttpClient {
   int getStatus() const { return _status; }
   int getSize() const { return static_cast<int>(_body.size()); }
   bool responseComplete() const { return _bodyComplete; }
+  // Lifetime successful connection counters; use unsigned deltas. No peer data.
+  uint32_t transportConnections() const { return _transportConnections; }
+  uint32_t tlsHandshakes() const { return _tlsHandshakes; }
   bool resourceFailure() const { return _bodyBufferFailure || (_scheme == "https" && _secure.resourceFailure()); }
   bool callbackAborted() const { return _callbackAborted; }
   bool aborted() const { return _aborted; }
@@ -553,6 +556,7 @@ class SecureHttpClient {
         if (_secure.aborted()) _aborted = true;
         return false;
       }
+      ++_tlsHandshakes;
       _conn = &_secure;
       _connHttps = true;
     } else {
@@ -562,6 +566,7 @@ class SecureHttpClient {
       _conn = &_plain;
       _connHttps = false;
     }
+    ++_transportConnections;
     _connHost = _host;
     _connPort = _port;
     return true;
@@ -786,6 +791,7 @@ class SecureHttpClient {
   WiFiClient _plain;
   bool _reserveFullRecord = false;
   SecureClient _secure;
+  uint32_t _transportConnections = 0, _tlsHandshakes = 0;
   Client* _conn = nullptr;
   std::string _connHost;
   uint16_t _connPort = 0;

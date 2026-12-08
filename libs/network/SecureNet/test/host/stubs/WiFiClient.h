@@ -10,6 +10,10 @@
 #include <vector>
 
 struct FakeNet {
+  static bool& reuseReplies() {
+    static bool value = false;
+    return value;
+  }
   static size_t& pauseAt() {
     static size_t n = SIZE_MAX;
     return n;
@@ -55,11 +59,19 @@ class WiFiClient : public Client {
     FakeNet::replies().pop_front();
     pos_ = 0;
     open_ = true;
+    requestSeen_ = false;
     FakeNet::requests().emplace_back();
     return 1;
   }
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t* buf, size_t size) override {
+    if (requestSeen_ && FakeNet::reuseReplies() && open_ && pos_ == reply_.size() && !FakeNet::replies().empty()) {
+      reply_ = FakeNet::replies().front();
+      FakeNet::replies().pop_front();
+      pos_ = 0;
+      FakeNet::requests().emplace_back();
+    }
+    requestSeen_ = true;
     FakeNet::requests().back().append(reinterpret_cast<const char*>(buf), size);
     return size;
   }
@@ -91,5 +103,5 @@ class WiFiClient : public Client {
  private:
   std::string reply_;
   size_t pos_ = 0;
-  bool open_ = false;
+  bool open_ = false, requestSeen_ = false;
 };
